@@ -2,6 +2,7 @@ import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
+import { summarizeTotals } from "@fork/integration/usage";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -665,6 +666,8 @@ function UsageOverview({
   // scope.
   const loadingPartial = loading.partial === true;
   const unpricedShare = formatPercent(merged.costQuality.unpricedShare, undefined, locale);
+  const { cachedShare } = summarizeTotals([merged]);
+  const cachedTokens = formatTokens(merged.cachedInputTokens, locale);
   const loadingProviders = new Set(
     PROVIDER_ORDER.filter((provider) => loading.everyProvider || loading.providers.has(provider)),
   );
@@ -870,7 +873,11 @@ function UsageOverview({
           <Metric
             loading={loadingPartial}
             label={gt`Cached input`}
-            value={formatTokens(merged.cachedInputTokens, locale)}
+            value={
+              cachedShare === null
+                ? cachedTokens
+                : `${cachedTokens} (${formatPercent(cachedShare, 1, locale)})`
+            }
           />
           <Metric
             loading={loadingPartial}

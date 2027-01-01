@@ -1,6 +1,8 @@
 {
   "name": "@fork/integration",
+  "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     "./usage": "./src/usage.ts"
