@@ -49,7 +49,9 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { expect, it, vi } from "vite-plus/test";
+import { mSource } from "gt-react";
+import { chooseStrategy, contextMenu } from "./chat/contextStrategy";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
@@ -1723,6 +1725,75 @@ function coldClaudeThread(threadId = "thread-claude") {
   };
   return { ...thread, providerThreads: [providerThread] };
 }
+
+it.each(["Loop", "Stateless", "Eager", "Standard"] as const)(
+  "context strategy: %s through the normal composer",
+  async (mode) => {
+    // The modal needs its stacking order above the inert backdrop.
+    const style = document.createElement("style");
+    style.textContent = (await import("~/index.css?inline")).default;
+    document.head.append(style);
+    onTestFinished(() => style.remove());
+    await page.viewport(1250, 850);
+    const history = threadWithHistory(`fork-${mode}`, 3);
+    const thread = {
+      ...history,
+      providerThreads: coldClaudeThread(history.id).providerThreads.map((provider) => ({
+        ...provider,
+        providerInstanceId: ProviderInstanceId.make(CODEX_PROVIDER.instanceId),
+        driver: ProviderDriverKind.make("codex"),
+        nativeThreadRef: { ...provider.nativeThreadRef!, driver: ProviderDriverKind.make("codex") },
+        contextUsage: { usedTokens: 135_000, maxTokens: 1_000_000 },
+      })),
+    };
+    const workspace = {
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+      id: thread.id,
+      worktreePath: null,
+    };
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      providers: [{ ...CODEX_PROVIDER, slashCommands: [{ name: "compact" }] }],
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+    await chooseStrategy(workspace, `context:${mode}`, () => Promise.resolve(true), mSource);
+    expect(contextMenu({ ...workspace, worktreePath: "/other" }).label).toBe("Context: Standard");
+    if (mode !== "Standard")
+      await expect.element(page.getByText(mode, { exact: true })).toBeVisible();
+    if (mode === "Loop") {
+      await page.getByRole("button", { name: "Handoff", exact: true }).click();
+      const goal = page.getByRole("textbox", { name: "Goal" });
+      await expect.element(goal).toHaveValue(`${thread.id}: question 2`);
+      await userEvent.fill(goal, "edited goal");
+      await page.getByRole("button", { name: "Apply", exact: true }).click();
+    }
+    const editor = page.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    await userEvent.type(editor, "continue");
+    await userEvent.keyboard("{Enter}");
+    const sends = () =>
+      dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    await vi.waitFor(() => expect(sends()).toHaveLength(mode === "Eager" ? 2 : 1));
+    const command = sends().at(-1)!;
+    expect(command.freshContext === true).toBe(mode === "Loop" || mode === "Stateless");
+    if (mode === "Loop") {
+      expect(command.text).toContain(`Answer 2 for ${thread.id}.`);
+      expect(command.text).toContain("edited goal");
+      expect(command.text).not.toContain("Answer 1");
+    } else {
+      expect(command.text).toBe("continue");
+    }
+    if (mode === "Eager") {
+      expect(sends()[0]?.text).toBe("/compact");
+      expect(sends()[0]?.idleCompaction).toBeUndefined();
+    }
+    if (mode !== "Standard")
+      await page.getByRole("button", { name: "Standard", exact: true }).click();
+    expect(contextMenu(workspace).label).toBe("Context: Standard");
+  },
+);
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();

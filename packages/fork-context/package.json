@@ -1,0 +1,13 @@
+{
+  "name": "@fork/context",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./strategy": "./src/strategy.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

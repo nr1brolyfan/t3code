@@ -8,6 +8,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { chooseStrategy, contextMenu } from "../components/chat/contextStrategy";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -181,6 +182,7 @@ export function useThreadActionMenu(input: {
     const wasPoppedOut = isThreadPoppedOut(threadRef);
     const items = buildThreadActionMenuItems(
       {
+        strategy: contextMenu(thread),
         canOperate,
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
@@ -224,6 +226,10 @@ export function useThreadActionMenu(input: {
           new Error(m(msg("This connection cannot change threads."))),
           m,
         );
+        return;
+      }
+      if (action.startsWith("context:")) {
+        await chooseStrategy(thread, action, (message) => api.dialogs.confirm(message), m);
         return;
       }
       if (action.startsWith("snooze:")) {

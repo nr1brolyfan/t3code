@@ -1,4 +1,5 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { StrategyAction } from "@fork/integration/context";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
@@ -7,6 +8,7 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
+  | StrategyAction
   | "find"
   | "popout"
   | "new-thread-on-branch"
@@ -104,6 +106,7 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  readonly strategy?: ContextMenuItem<StrategyAction>;
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -498,6 +501,7 @@ export function buildSidebarThreadMenuItems(
         },
         organize,
       ),
+      ...(state.strategy ? [state.strategy] : []),
     ],
     [
       ...(state.branch ? [newThreadOnBranchItem(state.branch, resolve)] : []),
@@ -701,6 +705,7 @@ export function buildThreadActionMenuItems(
       icon: "copy",
       children: copyChildren(state.branch, resolve),
     },
+    ...(state.strategy ? [state.strategy] : []),
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",

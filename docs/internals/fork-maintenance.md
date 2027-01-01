@@ -15,6 +15,25 @@ does not distribute builds. Before distribution, replace upstream branding,
 app IDs, installation and data directories and update endpoints. See
 [the upstream policy](../../TRADEMARK.md).
 
+## Context strategies in the custom frontend
+
+The thread menu stores the choice on this device, scoped by environment,
+project, thread and worktree. Standard keeps T3's defaults. Eager queues a
+message behind `/compact` when the selected provider supports it and crosses
+its threshold. Stateless and Loop use the server's `freshContext` flag. Switching
+back keeps the visible history but cannot restore a previous provider session.
+
+Loop sends the goal and one bounded note as visible text in the next message.
+The first goal comes from the previous completed exchange. The last `Handoff:`
+paragraph replaces the note; without it the client uses a bounded excerpt of
+the answer. The Handoff dialog can edit or omit both fields for the next turn.
+The client reads the transcript on demand, so there is no separate summary
+request or stored copy of the conversation. Use `/clear` to start over.
+
+This keeps the stock desktop server and wire protocol. Only idle composer
+sends in this frontend opt in. Provider steps inside a running turn, MCP,
+headless clients and scheduled tasks retain their own context policies.
+
 ## Updating the fork
 
 [Fork upstream sync](https://github.com/nr1brolyfan/t3code/actions/workflows/fork-sync.yml)

@@ -45,6 +45,9 @@ import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
+import { eagerLimit } from "@fork/integration/context";
+import { storageKey, strategyDescription, useContextStrategy } from "./chat/contextStrategy";
+import { LoopNote, useLoopNote } from "./chat/LoopNote";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
@@ -3181,6 +3184,41 @@ export default function ChatView(props: ChatViewProps) {
   const canRunThreadCommand =
     activePendingApproval === null && pendingUserInputs.length === 0 && !queuedRunEdit.isEditing;
   const freshSessionCommandAvailable = freshSessionAvailable && canRunThreadCommand;
+  const [strategy, setStrategy] = useContextStrategy(activeThread);
+  const loopNote = useLoopNote(
+    routeThreadRef,
+    strategy === "Loop" && activeThread ? storageKey(activeThread) : "",
+    activeLatestRun?.status === "completed" ? activeLatestRun.runId : null,
+  );
+  const contextIdle =
+    strategy !== "Standard" &&
+    isServerThread &&
+    canRunThreadCommand &&
+    !isSendBusy &&
+    pendingApprovals.length === 0 &&
+    !activeEnvironmentUnavailable &&
+    missingWorkspace === null &&
+    !isWorking &&
+    !isCompacting &&
+    !isRevertingCheckpoint &&
+    !threadDetailLoading &&
+    !isPreparingWorktree &&
+    !hasPendingHandoff &&
+    !mergeBackPending &&
+    !hasHeldQueuedRuns &&
+    pendingBackgroundTasks.length === 0 &&
+    multipleModelSelections === null &&
+    !serverProjection?.runs.some((run) => run.status === "queued") &&
+    !optimisticUserMessages.some((message) => message.inputIntent === "queued_turn");
+  const contextReady =
+    contextIdle &&
+    !freshSessionPending &&
+    (strategy === "Eager"
+      ? !compactDisabled &&
+        !!activeContextWindow &&
+        contextWindowIsSelectedProviders &&
+        eagerLimit(selectedProvider) !== null
+      : freshSessionCommandAvailable);
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
   const cancelHeldSendStable = useStableCallback(() => {
@@ -3747,6 +3785,14 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
+    contextStrategy: {
+      mode: strategy,
+      idle: contextReady,
+      note: loopNote.read,
+      provider: selectedProvider,
+      compactable:
+        !compactDisabled && contextWindowIsSelectedProviders ? activeContextWindow : null,
+    },
     onForkLatest,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -4580,6 +4626,30 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : null
                                 }
                               />
+                            ) : null}
+                            {composerMounted && strategy !== "Standard" ? (
+                              <div className="flex items-center gap-2 px-3 pt-2 text-xs text-muted-foreground">
+                                <span className="font-medium text-foreground">{strategy}</span>
+                                <span className="min-w-0 flex-1">
+                                  {contextReady
+                                    ? messages(strategyDescription[strategy])
+                                    : gt`Paused · standard send`}
+                                </span>
+                                {strategy === "Loop" && contextReady ? (
+                                  <LoopNote
+                                    key={loopNote.key}
+                                    read={loopNote.read}
+                                    save={loopNote.save}
+                                  />
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="hover:text-foreground"
+                                  onClick={() => setStrategy("Standard")}
+                                >
+                                  {gt`Standard`}
+                                </button>
+                              </div>
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer

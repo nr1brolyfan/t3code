@@ -9,6 +9,8 @@ import {
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
+import { prepareTurn, type ThreadContext } from "@fork/integration/context";
+import { readThreadTurnItems } from "../../state/entities";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -284,6 +286,7 @@ interface ComposerSendInput {
   readonly keepFullHistory: boolean;
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
+  readonly contextStrategy: ThreadContext;
   readonly onForkLatest: ForkLatest | undefined;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
@@ -385,6 +388,7 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable,
+    contextStrategy,
     onForkLatest,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -1145,6 +1149,24 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
+    const strategyTurn = prepareTurn({
+      ...contextStrategy,
+      threadId: threadIdForSend,
+      message: messageTextForSend,
+      idle:
+        contextStrategy.idle &&
+        !directAnnotation &&
+        dispatchMode !== "steer" &&
+        dispatchMode !== "restart" &&
+        freshArm === undefined &&
+        !sendQueuesBehindSetup &&
+        phase !== "running" &&
+        phase !== "connecting" &&
+        multipleModelSelections === null,
+      canStartFresh: freshSessionAvailable,
+      rows: () => readThreadTurnItems(scopeThreadRef(environmentId, threadIdForSend)),
+    });
+    const freshContext = freshArm !== undefined || strategyTurn.fresh;
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1162,11 +1184,13 @@ export function useComposerSend(input: ComposerSendInput) {
       projectIsGitRepo,
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
-      resumeCompactionTokens,
+      resumeCompactionTokens: strategyTurn.compact
+        ? (contextStrategy.compactable?.usedTokens ?? 0)
+        : resumeCompactionTokens,
       keepFullHistory,
       phase,
       dispatchMode,
-      freshContext: freshArm !== undefined,
+      freshContext,
     });
     if (missingWorktreeBaseBranch) {
       setThreadError(
@@ -1247,7 +1271,7 @@ export function useComposerSend(input: ComposerSendInput) {
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text: strategyTurn.message || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
       isCurrentRouteThread() &&
@@ -1675,7 +1699,7 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             text: "/compact",
             attachments: [],
-            idleCompaction: "onReturn",
+            ...(strategyTurn.compact ? {} : { idleCompaction: "onReturn" as const }),
           },
           modelSelection: ctxSelectedModelSelection,
           runtimeMode,
@@ -1766,7 +1790,7 @@ export function useComposerSend(input: ComposerSendInput) {
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
-          ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(freshContext ? { freshContext: true } : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
           waitForSession: true,

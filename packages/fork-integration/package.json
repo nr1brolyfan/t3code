@@ -5,12 +5,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./context": "./src/context.ts",
     "./usage": "./src/usage.ts"
   },
   "scripts": {
     "verify": "tsc -p tsconfig.json && vp test run --maxWorkers=1 tests"
   },
   "dependencies": {
+    "@fork/context": "workspace:*",
     "@fork/usage": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "effect": "catalog:"
