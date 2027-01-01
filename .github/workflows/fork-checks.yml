@@ -3,7 +3,10 @@ name: Fork checks
 on:
   workflow_call:
     inputs:
-      ref:
+      upstream:
+        type: string
+        required: true
+      depth:
         type: string
         required: true
   workflow_dispatch:
@@ -24,10 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: ${{ inputs.depth || 1 }}
           persist-credentials: false
-      - name: Record exact revision
-        run: git log -1 --format='Commit %H, parents %P' >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the exact merge, even when GitHub's PR merge ref is stale
+        if: inputs.upstream != ''
+        env:
+          UPSTREAM: ${{ inputs.upstream }}
+          DEPTH: ${{ inputs.depth }}
+        run: |
+          echo "Fork: $GITHUB_SHA · Upstream: $UPSTREAM" >> "$GITHUB_STEP_SUMMARY"
+          git fetch --no-tags --depth="$DEPTH" https://github.com/pingdotgg/t3code.git "$UPSTREAM"
+          git -c user.name=CI -c user.email=ci@localhost merge --no-commit --no-ff "$UPSTREAM"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: package.json
