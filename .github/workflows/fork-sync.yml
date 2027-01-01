@@ -1,0 +1,64 @@
+name: Fork upstream sync
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: fork-upstream-sync
+
+jobs:
+  upstream:
+    if: github.repository == 'nr1brolyfan/t3code' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      number: ${{ steps.sync.outputs.number }}
+    steps:
+      # This job only calls the API. Do not check out or execute PR code here.
+      - id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          diff=$(gh api "$api/compare/main...pingdotgg:main?per_page=20")
+          ahead=$(jq -r '.ahead_by' <<< "$diff")
+          echo "Upstream: $ahead commits to integrate" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ahead" == 0 ]]; then exit 0; fi
+
+          number=$(gh api "$api/pulls?state=open&head=pingdotgg:main&base=main" \
+            --jq '.[] | select(.head.repo.full_name=="pingdotgg/t3code") | .number')
+          if [[ -z "$number" ]]; then
+            number=$(gh api -X POST "$api/pulls" -f head=pingdotgg:main -f base=main \
+              -F maintainer_can_modify=false -f title='chore(sync): merge upstream main' \
+              -f body='Tracks pingdotgg:main. Review the diff and the latest Fork upstream sync run. Use a merge commit to preserve upstream ancestry.' \
+              --jq '.number')
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "[$GITHUB_REPOSITORY#$number]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number)" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.commits[] | "- " + .sha[0:8] + " " + (.commit.message | split("\n")[0] | @html)' <<< "$diff" >> "$GITHUB_STEP_SUMMARY"
+
+          for attempt in 1 2 3 4 5; do
+            state=$(gh api "$api/pulls/$number" --jq '.mergeable | tostring')
+            case "$state" in
+              true) exit 0 ;;
+              false) echo "::error::Merge conflict in PR #$number"; exit 1 ;;
+            esac
+            sleep 3
+          done
+          echo "::error::GitHub could not calculate the merge for PR #$number"
+          exit 1
+
+  verify:
+    needs: upstream
+    if: needs.upstream.outputs.number != ''
+    uses: ./.github/workflows/fork-checks.yml
+    with:
+      ref: refs/pull/${{ needs.upstream.outputs.number }}/merge

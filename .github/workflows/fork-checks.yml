@@ -1,0 +1,50 @@
+name: Fork checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    # The upstream branch moves many times a day. Test its merged tree once per sync.
+    if: github.repository == 'nr1brolyfan/t3code' && github.event.pull_request.head.repo.full_name != 'pingdotgg/t3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Record exact revision
+        run: git log -1 --format='Commit %H, parents %P' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - name: Install pinned workspace toolchain
+        run: |
+          npm install -g "$(jq -r .packageManager package.json)"
+          pnpm install --frozen-lockfile --filter @fork/integration... --filter @t3tools/monorepo \
+            --filter @t3tools/desktop... --filter @t3tools/web... --filter t3... --filter @t3tools/scripts
+      - name: Typecheck extensions, test boundaries and adapter
+        run: pnpm --filter @fork/integration run verify
+      - name: Run upstream contract tests
+        working-directory: packages/contracts
+        run: pnpm exec vp test run --maxWorkers=2
+      - name: Build desktop and server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libsecret-1-dev pkg-config
+          pnpm exec vp run --filter @t3tools/desktop ensure:electron
+          pnpm exec vp run build:desktop

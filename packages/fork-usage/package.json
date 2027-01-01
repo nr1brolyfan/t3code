@@ -1,0 +1,8 @@
+{
+  "name": "@fork/usage",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./input": "./src/input.ts"
+  }
+}

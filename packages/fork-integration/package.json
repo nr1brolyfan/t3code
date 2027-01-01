@@ -1,0 +1,22 @@
+{
+  "name": "@fork/integration",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./usage": "./src/usage.ts"
+  },
+  "scripts": {
+    "verify": "tsc -p tsconfig.json && vp test run --maxWorkers=1 tests"
+  },
+  "dependencies": {
+    "@fork/usage": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "6.0.3",
+    "vite-plus": "catalog:"
+  }
+}
